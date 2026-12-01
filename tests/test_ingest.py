@@ -352,6 +352,31 @@ def _merge_reply(content: str, finish_reason: str = "stop") -> str:
         openai.OpenAI = real
 
 
+def test_merge_index_leaves_room_for_thinking_tokens():
+    """The merge asks for MERGE_MAX_TOKENS: above the 8,000 that gemini-2.5-pro's thinking used up on
+    2026-11-30, and within gpt-4o's 16,384 output limit."""
+    import openai
+    seen = {}
+
+    class FakeClient:
+        def __init__(self, **kw):
+            self.chat = type("C", (), {"completions": self})()
+
+        def create(self, **kw):
+            seen.update(kw)
+            msg = type("M", (), {"content": "## S\n\n- old [2026-01-01-ab-01]\n"})()
+            choice = type("Ch", (), {"message": msg, "finish_reason": "stop"})()
+            return type("R", (), {"choices": [choice], "model": "fake"})()
+    real = openai.OpenAI
+    openai.OpenAI = FakeClient
+    try:
+        a.merge_index("## S\n\n- old [2026-01-01-ab-01]\n", [], {"base_url": "x", "api_key": "y"})
+    finally:
+        openai.OpenAI = real
+    assert seen["max_tokens"] == a.MERGE_MAX_TOKENS
+    assert 8000 < a.MERGE_MAX_TOKENS <= 16384
+
+
 def test_merge_index_discards_a_reply_cut_at_max_tokens():
     """A truncated reply could pass the shrink guard, so it comes back empty (chunk failed)."""
     wiki = doc(47)
