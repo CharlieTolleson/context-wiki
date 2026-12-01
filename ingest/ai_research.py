@@ -160,6 +160,11 @@ MAX_MERGE_ITEMS = 60     # newest N sent to the LLM; archive still gets everythi
 MERGE_CHUNK = 15         # items per LLM call. 60 in one prompt made gpt-4o rewrite the wiki and ignore the
                          # items (2026-10-22: 32 of 70 claims kept, then an echo of the old wiki on retry);
                          # 12 per call integrated them. Each chunk merges into the result of the last.
+MERGE_MAX_TOKENS = 16000  # output budget for one merge reply. The wiki itself is ~3,000 tokens, but the
+                          # fallback chain sometimes serves gemini-2.5-pro, whose thinking tokens count
+                          # against this budget: on 2026-11-30 both chunks stopped at the old 8,000 with
+                          # finish_reason=length, so no merge landed. 16,000 stays under gpt-4o's 16,384
+                          # output limit, the other model the chain serves.
 MAX_BACKFILL_PASSES = 8  # bound a backfill; quota-capped sources would otherwise
                          # need ~50 passes to drain, one LLM call each
 HTTP_TIMEOUT = 45
@@ -2243,7 +2248,7 @@ def merge_index(index_md: str, items: list[Item], creds: dict[str, str],
     client = OpenAI(base_url=creds["base_url"], api_key=creds["api_key"])
     resp = client.chat.completions.create(
         model=MODEL,
-        max_tokens=8000,
+        max_tokens=MERGE_MAX_TOKENS,
         messages=[
             {"role": "system", "content": MERGE_SYSTEM},
             {"role": "user", "content": build_user_prompt(index_md, items, hint)
